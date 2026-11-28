@@ -16,7 +16,7 @@ it("vuelve al listado desde el icono del detalle", async () => {
   const boton = screen.getByRole("button", { name: "Volver al listado" });
   expect(boton.querySelector("svg")).not.toBeNull();
   expect(boton.textContent).toBe("");
-  expect(boton.parentElement?.firstElementChild).toBe(screen.getByRole("heading", { name: "Sopa" }));
+  expect(boton.closest("header")?.firstElementChild).toBe(screen.getByRole("heading", { name: "Sopa" }));
   await usuario.click(boton);
   expect(await screen.findByRole("button", { name: "Sopa" })).toBeTruthy();
 });
@@ -53,6 +53,7 @@ it("añade la receta seleccionada a la lista de la compra", async () => {
     if (ruta.endsWith("/recipes")) return Promise.resolve(new Response(JSON.stringify({ recipes: [
       { id: "receta-1", title: "Sopa", image_url: null, ingredients: "agua", preparation: null, foods: [] },
     ] })));
+    if (ruta.endsWith("/recipes/receta-1/shopping-section") && (!_opciones?.method || _opciones.method === "GET")) return Promise.resolve(new Response(JSON.stringify({ present: false })));
     if (ruta.endsWith("/recipes/receta-1/shopping-section")) return new Promise<Response>((resolve) => { terminar = resolve; });
     return Promise.resolve(new Response("{}", { status: 404 }));
   });
@@ -60,15 +61,16 @@ it("añade la receta seleccionada a la lista de la compra", async () => {
   const usuario = userEvent.setup();
   render(<Recipes csrfToken="token-csrf" onSessionExpired={vi.fn()} />);
   await usuario.click(await screen.findByRole("button", { name: "Sopa" }));
-  await usuario.click(screen.getByRole("button", { name: "Añadir a la lista de compra" }));
+  await waitFor(() => expect((screen.getAllByRole("button", { name: "Añadir a la lista de compra" })[0] as HTMLButtonElement).disabled).toBe(false));
+  await usuario.click(screen.getAllByRole("button", { name: "Añadir a la lista de compra" })[0]);
   await waitFor(() => expect(peticion).toHaveBeenCalledWith(
     expect.stringMatching(/\/recipes\/receta-1\/shopping-section$/),
     expect.objectContaining({ method: "POST", headers: expect.any(Headers) }),
   ));
-  const boton = screen.getByRole("button", { name: "Añadiendo…" });
+  const boton = screen.getAllByRole("button", { name: "Añadir a la lista de compra" })[0];
   expect((boton as HTMLButtonElement).disabled).toBe(true);
   terminar(new Response(JSON.stringify({ id: "seccion-1", name: "Sopa" }), { status: 201 }));
   expect((await screen.findByRole("status")).textContent).toContain("Receta añadida a la lista de compra.");
-  const opciones = peticion.mock.calls.find(([ruta]) => String(ruta).endsWith("/shopping-section"))?.[1] as RequestInit;
+  const opciones = peticion.mock.calls.find(([ruta, opciones]) => String(ruta).endsWith("/shopping-section") && opciones?.method === "POST")?.[1] as RequestInit;
   expect((opciones.headers as Headers).get("X-CSRF-Token")).toBe("token-csrf");
 });

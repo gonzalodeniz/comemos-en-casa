@@ -121,6 +121,21 @@ def add_recipe_to_shopping_section(rid: UUID, request: Request, s: ActiveSession
     db.commit()
     return {"id": str(section.id), "name": section.name}
 
+@router.get("/recipes/{rid}/shopping-section")
+def consultar_receta_en_compra(rid: UUID, _: ActiveSession = Depends(get_active_session), db: Session = Depends(get_database_session)):
+    """Comprueba si existe alguna copia en la compra."""
+    return {"present": db.scalar(select(RecipeShoppingSection.id).where(RecipeShoppingSection.recipe_id == rid).limit(1)) is not None}
+
+@router.delete("/recipes/{rid}/shopping-section", status_code=204)
+def retirar_receta_de_compra(rid: UUID, request: Request, s: ActiveSession = Depends(get_active_session), db: Session = Depends(get_database_session)):
+    """Retira todas las copias y sus ingredientes."""
+    require_csrf(request, s)
+    for seccion in db.scalars(select(RecipeShoppingSection).where(RecipeShoppingSection.recipe_id == rid)).all():
+        db.query(RecipeShoppingIngredient).filter_by(section_id=seccion.id).delete()
+        db.delete(seccion)
+    db.commit()
+    return Response(status_code=204)
+
 @router.post("/recipes",status_code=201)
 def create_recipe(data:dict,request:Request,s:ActiveSession=Depends(get_active_session),db:Session=Depends(get_database_session)):
     require_csrf(request,s)

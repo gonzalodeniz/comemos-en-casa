@@ -34,6 +34,10 @@ Antes de modificar franjas ocupadas o eliminar asignaciones, revisa la previsual
 
 Estos flujos se recorrieron en Chrome contra la API real en un entorno local efímero con SQLite. Esta comprobación no sustituye la validación PostgreSQL ni cierra la verificación general; consulta los límites y la matriz del [estado de HU-002](../../odd/tasks/hu-002-planificacion-de-comidas.md).
 
+## Elaboración de recetas
+
+Al crear o editar una receta, usa la barra de **Elaboración** para aplicar encabezados, negrita, cursiva y subrayado, organizar los pasos en listas e insertar enlaces. El formato se muestra al guardar y volver al detalle. Las recetas anteriores conservan su texto; puedes darle formato al editarlas.
+
 ## Ayuda y alcance
 
 Si no puedes entrar, confirma que la dirección de correo y la contraseña sean correctas; para problemas de acceso o recuperación, contacta a quien administra el servicio. La aplicación no verifica la titularidad del correo. La creación/edición de etiquetas, recetas y listas no forma parte de esta funcionalidad.

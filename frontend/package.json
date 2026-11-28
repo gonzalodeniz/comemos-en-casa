@@ -10,6 +10,10 @@
     "build:ui": "vite build --config ui-lib/vite.config.ts && tsc -p ui-lib/tsconfig.json"
   },
   "dependencies": {
+    "@tiptap/pm": "^3.35.1",
+    "@tiptap/react": "^3.35.1",
+    "@tiptap/starter-kit": "^3.35.1",
+    "dompurify": "^3.5.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-easy-crop": "^6.2.4"

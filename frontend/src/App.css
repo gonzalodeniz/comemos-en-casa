@@ -839,3 +839,14 @@ button.today-button { display: inline-flex; align-items: center; gap: .4rem; }
 
 .recipe-page .recipe-preparation-heading { margin-top: 2rem; }
 .recipe-page > header .recipe-header-actions { flex-wrap: wrap; justify-content: flex-end; }
+
+/* Mantiene la barra y la elaboración legibles en pantallas estrechas. */
+.receta-editor { margin-block: 1rem; }
+.receta-editor-etiqueta { font-weight: 600; margin-bottom: .4rem; }
+.receta-editor-controles { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin-bottom: .5rem; }
+.receta-editor-controles :is(button, select) { width: auto; min-height: 44px; margin: 0; padding: .4rem .6rem; }
+.receta-editor-controles button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: -2px; }
+.receta-editor .tiptap { min-height: 10rem; padding: .75rem; border: 1px solid var(--color-border); border-radius: .65rem; }
+.receta-editor .tiptap:focus-visible { outline: 2px solid currentColor; }
+.receta-editor .tiptap, .receta-elaboracion { overflow-wrap: anywhere; }
+.receta-editor .tiptap :is(ul, ol), .receta-elaboracion :is(ul, ol) { padding-inline-start: 1.5rem; }

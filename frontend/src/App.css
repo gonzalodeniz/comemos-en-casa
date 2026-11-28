@@ -836,3 +836,6 @@ button.today-button { display: inline-flex; align-items: center; gap: .4rem; }
   .accesos-rapidos button:hover:not(:disabled), .accesos-rapidos button[aria-current="page"] { color: #00723e; background: #e0f3eb; }
   button.today-button-fixed, .meal-planning button.today-button { bottom: calc(var(--alto-accesos-rapidos) + .5rem); }
 }
+
+.recipe-page .recipe-preparation-heading { margin-top: 2rem; }
+.recipe-page > header .recipe-header-actions { flex-wrap: wrap; justify-content: flex-end; }

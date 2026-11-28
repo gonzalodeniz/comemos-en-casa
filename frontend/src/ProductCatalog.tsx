@@ -188,9 +188,6 @@ export default function ProductCatalog({ categories, cargandoCategorias, errorCa
     {busqueda && <button type="button" className="compra-accion" aria-label="Limpiar búsqueda" onClick={() => { setRespuestaBusqueda(undefined); setBusqueda(""); }}><AppIcon name="close" /></button>}
   </div>;
 
-  // Solo la creación de productos conserva el formulario en línea.
-  const editorModal = !!editor && (editor.tipo === "categoria" || !!editor.id);
-
   return <section className="catalogo-productos">
     {categoria ? <>
       <button className="catalogo-volver" type="button" disabled={guardando} onClick={() => { revision.current++; setCategoria(null); setError(""); abrirEditor(null); }}><AppIcon name="chevron-left" />Volver a categorías</button>
@@ -206,14 +203,13 @@ export default function ProductCatalog({ categories, cargandoCategorias, errorCa
       </article>)}</div>)}
     </>}
     {buscando && (!respuestaVigente ? <p role="status">Buscando productos…</p> : respuestaVigente.productos === null ? <p role="alert">No se pudieron buscar los productos. <button type="button" onClick={() => setRevisionBusqueda((actual) => actual + 1)}>Reintentar</button></p> : respuestaVigente.productos.length ? tarjetasProducto(respuestaVigente.productos) : <p role="status">No se encontraron productos.</p>)}
-    {error && !editorModal && <p role="alert">{error}</p>}
+    {error && !editor && <p role="alert">{error}</p>}
     {editor && (() => {
       // Comparte el título visible con el nombre accesible del formulario.
       const titulo = editor.tipo === "categoria" ? (editor.id ? "Categoría " + editor.nombre : "Nueva categoría") : (editor.id ? "Producto " + editor.nombre : "Nuevo producto");
-      // Mantiene las mismas acciones y campos en el modal y en el editor en línea.
+      // Mantiene las mismas acciones y campos en el diálogo.
       const formulario = <form className="catalogo-editor" onSubmit={(evento) => void guardar(evento)} aria-label={titulo}>
-      {!editorModal && <h3>{titulo}</h3>}
-      {editorModal && error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{error}</p>}
       <label>{editor.tipo === "categoria" ? "Nombre de la categoría" : "Nombre del producto"}<input value={nombre} onChange={(evento) => setNombre(evento.target.value)} maxLength={100} required /></label>
       {editor.tipo === "producto" && editor.id && editor.categoriaId && categories.some((elemento) => elemento.id === editor.categoriaId) && <label>Categoría
         <select value={destinoId} disabled={guardando || uso !== null} onChange={(evento) => setDestinoId(evento.target.value)}>
@@ -232,7 +228,7 @@ export default function ProductCatalog({ categories, cargandoCategorias, errorCa
         <button className="catalogo-borrar-producto" type="button" aria-label="Borrar producto" title="Borrar producto" disabled={guardando} onClick={() => void consultarBorrado(editor.id)}><AppIcon name="trash" /></button>
       </div> : <><button type="submit" disabled={guardando || leyendo}>{guardando ? "Guardando…" : "Guardar"}</button><button type="button" disabled={guardando} onClick={() => abrirEditor(null)}>Cancelar</button></>}
     </form>;
-      return editorModal ? <ModalCatalogo titulo={titulo} cerrar={() => abrirEditor(null)} ocupado={guardando}>{formulario}</ModalCatalogo> : formulario;
+      return <ModalCatalogo titulo={titulo} cerrar={() => abrirEditor(null)} ocupado={guardando}>{formulario}</ModalCatalogo>;
     })()}
   </section>;
 }

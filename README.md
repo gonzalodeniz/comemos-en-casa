@@ -27,6 +27,8 @@ Sin una clave válida no se crean copias manuales ni automáticas. Si falla la f
 
 Las copias automáticas creadas antes de esta versión no están firmadas y no se pueden restaurar desde la aplicación. Antes de actualizar, conserva un procedimiento de recuperación aislado para ellas. No firmes automáticamente copias antiguas de procedencia no verificada.
 
+Para crear o restaurar copias sin la web, incluidos respaldos antiguos sin firma mediante una opción explícita, consulta los [scripts y sus precauciones](docs/manual/administracion.md#scripts-de-copia-y-restauración-cuando-la-web-no-está-disponible).
+
 La API usa `/api/v1`. Autenticación: `GET /auth/bootstrap`, `POST /auth/register-initial`, `POST /auth/login`, `GET /auth/session`, `POST /auth/logout` y `POST /users` (creación privada). HU-002 añade `GET /food-labels`, `GET /meal-planning`, `POST /meal-planning/preview` y `POST /meal-planning/operations`. Las escrituras requieren un `Origin` permitido; los POST de planificación requieren además el token CSRF de la sesión. El registro inicial no inicia sesión automáticamente. Consulta los manuales para detalles y el estado HU-002 para las limitaciones de verificación actuales.
 
 La última vista principal se guarda por usuario con `PUT /auth/last-view` (requiere sesión y CSRF) y se recupera mediante `GET /auth/session`, también desde otro dispositivo. Si no existe o ya no es válida, se abre Planificación. Requiere aplicar la migración `0021_user_last_view`.

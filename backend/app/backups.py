@@ -190,7 +190,7 @@ async def save_backup_schedule(request: Request, settings: BackupScheduleRequest
     return {"frequency": schedule.frequency, "maximum": schedule.maximum, "enabled": True}
 
 
-def create_backup_archive() -> str:
+def create_backup_archive(*, sin_firma: bool = False) -> str:
     """Genera y guarda un ZIP de base de datos e imágenes."""
     BACKUP_ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
     filename = f"backup-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.zip"
@@ -202,7 +202,8 @@ def create_backup_archive() -> str:
         with zipfile.ZipFile(copia, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             archive.write(dump, "database.sql")
             add_backup_files(archive)
-        firmar_copia(copia)
+        if not sin_firma:
+            firmar_copia(copia)
         os.link(copia, destination)
     return filename
 

@@ -70,6 +70,29 @@ La renovación se ejecuta con `make cert-renew`; Certbot reutiliza el webroot y 
 
 Aplica migraciones con `make alembic-upgrade`; consulta la versión con `make alembic-current`. El volumen `postgres_data` solo conserva datos locales entre reinicios: no equivale a una copia de seguridad. Las imágenes de comidas y recetas viven bajo `data/`, por lo que una copia válida incluye **la base PostgreSQL y todo `data/` en una misma ventana sin escrituras**. No guardes la copia dentro de `data/` ni en el repositorio.
 
+### Scripts de copia y restauración cuando la web no está disponible
+
+Los scripts crean y restauran el formato ZIP de la aplicación: la base de datos y las imágenes de `comidas`, `productos` y `recetas`. No incluyen otros archivos de `data/`; para una copia completa de ese directorio utiliza el procedimiento siguiente. La ausencia de la web no demuestra que hayan cesado las escrituras: **detén el backend y todos los demás escritores de PostgreSQL y de imágenes** antes de crear o restaurar. El bloqueo en memoria del backend no coordina procesos externos.
+
+Desde la raíz del repositorio, con PostgreSQL disponible, la imagen del backend ya construida y la clave persistente configurada en `.env`, puedes ejecutar un contenedor de una sola operación sin iniciar la web:
+
+```sh
+docker compose stop backend
+docker compose run --rm --no-deps -v "$PWD/scripts:/app/scripts:ro" backend python /app/scripts/crear_copia.py
+```
+
+La copia firmada queda en `data/backups/`; tras crearla, consérvala también en almacenamiento protegido fuera de `data/`, junto con una copia segura **separada** de la clave. Para crear expresamente una copia sin autenticar, añade `--sin-firma` al comando. No es una alternativa que proteja frente a modificaciones.
+
+Para restaurar, coloca la copia en `data/backups/`, sustituye el nombre del ejemplo por el archivo deseado y mantén la ventana sin escritores:
+
+```sh
+docker compose run --rm --no-deps -v "$PWD/scripts:/app/scripts:ro" backend python /app/scripts/restaurar_copia.py /app/data/backups/backup-AAAAMMDDTHHMMSSZ.zip
+```
+
+Por defecto se exige una firma válida. Solo para una copia sin firma cuyo origen hayas verificado por otros medios, añade `--sin-firma`; esta opción omite la autenticación y puede ejecutar instrucciones SQL maliciosas. El marcador de firma permite rechazar algunas copias firmadas presentadas con esa opción, pero **no demuestra que una copia sea auténtica**: un atacante puede quitar o alterar el marcador. Nunca uses esta excepción con archivos de terceros. No se relaja la política de la web.
+
+La restauración reemplaza datos e imágenes y puede quedar incompleta si falla; ante un error, comprueba el estado y realiza la recuperación manual antes de reiniciar el backend. Valida las copias y ensaya estos comandos primero en un entorno aislado. Cuando termines y hayas verificado el resultado, reinicia los servicios según tu procedimiento operativo.
+
 ### Copia coherente de base de datos e imágenes
 
 Ejecuta desde la raíz del proyecto, en una ventana de mantenimiento. Detén el backend y confirma que no hay escritores directos a PostgreSQL; detener solo la interfaz no es suficiente. La carpeta de copias debe estar en almacenamiento protegido, fuera de `data/`, y disponer de espacio suficiente. El ejemplo conserva una carpeta temporal si falla para permitir diagnóstico; solo publica el directorio final después de validar ambos archivos.

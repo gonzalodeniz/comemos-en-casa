@@ -9,7 +9,7 @@
 3. En adelante, inicia sesión con correo y contraseña. Usa **¿Olvidaste tu contraseña?** para solicitar un enlace; el sistema muestra el mismo aviso exista o no la cuenta. Si el correo está configurado y la cuenta existe, recibirás un enlace de un solo uso que caduca a los 30 minutos.
 4. Para salir, pulsa **Cerrar sesión**. Una sesión nueva caduca una semana después de iniciar sesión, incluso si se cierra el navegador.
 
-Al iniciar sesión se abre **Plan semanal**. Usa el menú lateral izquierdo para alternar entre **Plan semanal** y **Gestión de usuarios**, que se muestran como vistas independientes. En pantallas pequeñas, el menú aparece encima del contenido.
+Al iniciar sesión se abre **Plan semanal**. Usa el menú lateral izquierdo para cambiar entre las vistas; **Trucos de cocina** aparece debajo de **Catálogo de productos**. Al final, una línea separa **Copias de seguridad** y **Gestión de usuarios** del resto de opciones. En pantallas pequeñas, el menú aparece encima del contenido.
 
 El calendario semanal muestra columnas por día en escritorio y tarjetas adaptadas al ancho de la pantalla en móviles y tabletas. El día actual se destaca en verde. Pulsa una tarjeta de almuerzo o cena para editarla, o **Añadir comida** para abrir la primera franja libre del día. Si ambas franjas están ocupadas, el botón se llama **Editar comidas** y abre el almuerzo; también puedes seleccionar directamente la cena. **Volver a hoy** regresa al periodo actual. En la vista mensual, desplaza horizontalmente solo el calendario para consultar todos los días sin estrechar las tarjetas; el resto de la pantalla no requiere desplazamiento horizontal. El calendario mensual admite enfoque y desplazamiento con el teclado.
 

@@ -35,6 +35,15 @@ it("muestra metadatos reales y conserva la descarga", async () => {
   expect(screen.getByText("1 MB (1 copias)")).toBeTruthy();
   expect(screen.getByRole("link").getAttribute("download")).toBe(copia.filename);
 });
+it("muestra la fecha de copias con nombres anteriores y nuevos", async () => {
+  archivos = [copia, { filename: "comemos-backup-20261118T100000Z.zip", size: 1024 }];
+  await iniciar();
+  for (const nombre of [copia.filename, "comemos-backup-20261118T100000Z.zip"]) {
+    const fila = screen.getByText(nombre).closest("tr")!;
+    expect(fila.cells[1].textContent).toMatch(/2026/);
+    expect(fila.cells[1].textContent).not.toContain("Fecha no disponible");
+  }
+});
 it("crea una copia y vuelve a consultar el listado", async () => {
   await iniciar(); fireEvent.click(screen.getByRole("button", { name: "Crear copia ahora" }));
   expect((await screen.findByRole("status")).textContent).toContain("Copia creada");
@@ -61,6 +70,15 @@ it("mantiene el error crítico de restauración sin anunciar éxito", async () =
   fireEvent.click(screen.getByRole("button", { name: "Confirmar restauración" }));
   expect((await screen.findByRole("alert")).textContent).toContain("recuperación manual");
   expect(screen.queryByRole("status")).toBeNull();
+});
+it("explica el rechazo de autenticidad sin pedir recuperación manual", async () => {
+  await iniciar();
+  vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ detail: "La copia no se ha podido autenticar." }), { status: 400 }));
+  fireEvent.click(screen.getByRole("button", { name: "Restaurar" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirmar restauración" }));
+  const aviso = (await screen.findByRole("alert")).textContent;
+  expect(aviso).toContain("no se ha podido autenticar");
+  expect(aviso).not.toContain("recuperación manual");
 });
 it("carga la configuración y exige cambios válidos para guardarla", async () => {
   await iniciar(); fireEvent.click(screen.getByRole("button", { name: "Configurar automatización" }));

@@ -13,7 +13,7 @@ type Automatizacion = { enabled: boolean; frequency: "daily" | "weekly" | null; 
 type Props = { csrfToken: string; onSessionExpired: () => void };
 // Obtiene la fecha UTC del nombre generado, sin inventar metadatos.
 function fecha(copia: Copia) {
-  const partes = /^backup-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z\.zip$/.exec(copia.filename);
+  const partes = /^(?:comemos-)?backup-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z\.zip$/.exec(copia.filename);
   return partes ? new Date(`${partes[1]}-${partes[2]}-${partes[3]}T${partes[4]}:${partes[5]}:${partes[6]}Z`).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "Fecha no disponible";
 }
 // Expresa el espacio real en unidades legibles.
@@ -84,7 +84,7 @@ export default function Backups({ csrfToken, onSessionExpired }: Props) {
       }
     } catch (causa) {
       comprobarSesion(causa);
-      setError(accion === "restaurar" ? "La restauración no se ha completado. Puede ser necesaria una recuperación manual; no continúes modificando datos hasta comprobar su estado." : accion === "crear" ? "No se pudo crear la copia de seguridad." : accion === "eliminar" ? "No se pudo eliminar la copia de seguridad." : "No se pudo guardar la automatización.");
+      setError(accion === "restaurar" && causa instanceof ApiError && causa.status === 400 ? "La copia no se ha podido autenticar. No se ha iniciado la restauración." : accion === "restaurar" ? "La restauración no se ha completado. Puede ser necesaria una recuperación manual; no continúes modificando datos hasta comprobar su estado." : accion === "crear" ? "No se pudo crear la copia de seguridad." : accion === "eliminar" ? "No se pudo eliminar la copia de seguridad." : "No se pudo guardar la automatización.");
     } finally { bloqueo.current = false; setOcupacion(""); }
   }
   // Sube el archivo seleccionado sin iniciar una restauración.

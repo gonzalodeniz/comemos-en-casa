@@ -68,11 +68,12 @@ export default function AppWorkspace({ view, retainedView, onViewChange, disable
         <button type="button" aria-current={view === "product-catalog" ? "page" : undefined} disabled={disabled} onClick={() => { onViewChange("product-catalog"); setMenuOpen(false); }}>
           <AppIcon name="store" /><span>Catálogo de productos</span>
         </button>
-        <button type="button" aria-current={view === "backups" ? "page" : undefined} disabled={disabled} onClick={() => { onViewChange("backups"); setMenuOpen(false); }}>
-          <AppIcon name="archive" /><span>Copias de seguridad</span>
-        </button>
         <button type="button" aria-current={view === "kitchen-tips" ? "page" : undefined} disabled={disabled} onClick={() => { onViewChange("kitchen-tips"); setMenuOpen(false); }}>
           <AppIcon name="bulb" /><span>Trucos de cocina</span>
+        </button>
+        <hr className="app-navigation-separator" aria-hidden="true" />
+        <button type="button" aria-current={view === "backups" ? "page" : undefined} disabled={disabled} onClick={() => { onViewChange("backups"); setMenuOpen(false); }}>
+          <AppIcon name="archive" /><span>Copias de seguridad</span>
         </button>
         <button
           type="button"

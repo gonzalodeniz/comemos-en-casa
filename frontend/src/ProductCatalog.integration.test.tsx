@@ -241,9 +241,11 @@ it("crea productos y actualiza su imagen", async () => {
   render(<ProductCatalog categories={[{ id: "1", name: "Frutas" }]} onGetProducts={consultar} onCreateCategory={vi.fn()} onCreateProduct={crear} onSessionExpired={vi.fn()} onUpdateCategoryImage={vi.fn()} onUpdateProductImage={actualizar} onImportImage={vi.fn()} onPrepareImage={vi.fn()} />);
   await usuario.click(screen.getByRole("button", { name: "Frutas" }));
   await usuario.click(screen.getByRole("button", { name: "Nuevo producto" }));
+  expect(screen.getByRole("dialog", { name: "Nuevo producto" })).toBeTruthy();
   await usuario.type(screen.getByLabelText("Nombre del producto"), "Pera");
   await usuario.click(screen.getByRole("button", { name: "Guardar" }));
   expect(crear).toHaveBeenCalledWith("1", "Pera", undefined);
+  expect(screen.queryByRole("dialog")).toBeNull();
   await usuario.click(await screen.findByRole("button", { name: "Gestionar imagen de Pera" }));
   await usuario.click(screen.getByLabelText("Quitar imagen actual"));
   await usuario.click(screen.getByRole("button", { name: "Guardar" }));

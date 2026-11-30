@@ -86,10 +86,10 @@ La copia firmada queda en `data/backups/`; tras crearla, consérvala también en
 Para restaurar, coloca la copia en `data/backups/`, sustituye el nombre del ejemplo por el archivo deseado y mantén la ventana sin escritores:
 
 ```sh
-docker compose run --rm --no-deps -v "$PWD/scripts:/app/scripts:ro" backend python /app/scripts/restaurar_copia.py /app/data/backups/backup-AAAAMMDDTHHMMSSZ.zip
+docker compose run --rm --no-deps -v "$PWD/scripts:/app/scripts:ro" backend python /app/scripts/restaurar_copia.py /app/data/backups/comemos-backup-AAAAMMDDTHHMMSSZ.zip
 ```
 
-Por defecto se exige una firma válida. Solo para una copia sin firma cuyo origen hayas verificado por otros medios, añade `--sin-firma`; esta opción omite la autenticación y puede ejecutar instrucciones SQL maliciosas. El marcador de firma permite rechazar algunas copias firmadas presentadas con esa opción, pero **no demuestra que una copia sea auténtica**: un atacante puede quitar o alterar el marcador. Nunca uses esta excepción con archivos de terceros. No se relaja la política de la web.
+También se mantienen los nombres anteriores `backup-AAAAMMDDTHHMMSSZ.zip`. Por defecto se exige una firma válida. Solo para una copia sin firma cuyo origen hayas verificado por otros medios, añade `--sin-firma`; esta opción omite la autenticación y puede ejecutar instrucciones SQL maliciosas. El marcador de firma permite rechazar algunas copias firmadas presentadas con esa opción, pero **no demuestra que una copia sea auténtica**: un atacante puede quitar o alterar el marcador. Nunca uses esta excepción con archivos de terceros. No se relaja la política de la web.
 
 La restauración reemplaza datos e imágenes y puede quedar incompleta si falla; ante un error, comprueba el estado y realiza la recuperación manual antes de reiniciar el backend. Valida las copias y ensaya estos comandos primero en un entorno aislado. Cuando termines y hayas verificado el resultado, reinicia los servicios según tu procedimiento operativo.
 

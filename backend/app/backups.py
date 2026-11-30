@@ -79,7 +79,7 @@ class BackupScheduleRequest(BaseModel):
 async def list_backups(active_session: ActiveSession = Depends(get_active_session)):
     """Lista únicamente archivos ZIP de copias almacenados en el servidor."""
     BACKUP_ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
-    files = sorted((path for path in BACKUP_ROOT.glob("backup-*.zip") if path.is_file() and not path.is_symlink()), key=lambda path: path.name, reverse=True)
+    files = sorted((path for pattern in ("backup-*.zip", "comemos-backup-*.zip") for path in BACKUP_ROOT.glob(pattern) if path.is_file() and not path.is_symlink()), key=lambda path: (path.name.removeprefix("comemos-"), path.name), reverse=True)
     return {"backups": [{"filename": path.name, "size": path.stat().st_size} for path in files]}
 
 
@@ -95,7 +95,7 @@ async def consultar_automatizacion(active_session: ActiveSession = Depends(get_a
 @router.get("/backups/{filename}")
 async def download_backup(filename: str, active_session: ActiveSession = Depends(get_active_session)):
     """Entrega una copia existente que cumpla el formato de nombre generado."""
-    if not re.fullmatch(r"backup-\d{8}T\d{6}Z\.zip", filename):
+    if not re.fullmatch(r"(?:comemos-)?backup-\d{8}T\d{6}Z\.zip", filename):
         raise HTTPException(status_code=404, detail="Backup not found")
     path = BACKUP_ROOT / filename
     if path.is_symlink() or not path.is_file():
@@ -107,7 +107,7 @@ async def download_backup(filename: str, active_session: ActiveSession = Depends
 async def delete_backup(filename: str, request: Request, active_session: ActiveSession = Depends(get_active_session)):
     """Elimina una copia existente tras comprobar sesión y protección CSRF."""
     require_csrf(request, active_session)
-    if not re.fullmatch(r"backup-\d{8}T\d{6}Z\.zip", filename):
+    if not re.fullmatch(r"(?:comemos-)?backup-\d{8}T\d{6}Z\.zip", filename):
         raise HTTPException(status_code=404, detail="Backup not found")
     path = BACKUP_ROOT / filename
     if path.is_symlink() or not path.is_file():
@@ -120,7 +120,7 @@ async def delete_backup(filename: str, request: Request, active_session: ActiveS
 async def restore_backup(filename: str, request: Request, active_session: ActiveSession = Depends(get_active_session)):
     """Valida la sesión y la protección CSRF antes de restaurar una copia."""
     require_csrf(request, active_session)
-    if not re.fullmatch(r"backup-\d{8}T\d{6}Z\.zip", filename):
+    if not re.fullmatch(r"(?:comemos-)?backup-\d{8}T\d{6}Z\.zip", filename):
         raise HTTPException(status_code=404, detail="Backup not found")
     source = BACKUP_ROOT / filename
     if source.is_symlink() or not source.is_file():
@@ -144,7 +144,7 @@ async def restore_backup(filename: str, request: Request, active_session: Active
 async def subir_copia(request: Request, filename: str, active_session: ActiveSession = Depends(get_active_session)):
     """Recibe una copia limitada y no sobrescribe archivos existentes."""
     require_csrf(request, active_session)
-    if not re.fullmatch(r"backup-\d{8}T\d{6}Z\.zip", filename):
+    if not re.fullmatch(r"(?:comemos-)?backup-\d{8}T\d{6}Z\.zip", filename):
         raise HTTPException(status_code=400, detail="El nombre debe conservar el formato original de la copia.")
     BACKUP_ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
     temporal = None
@@ -193,7 +193,7 @@ async def save_backup_schedule(request: Request, settings: BackupScheduleRequest
 def create_backup_archive(*, sin_firma: bool = False) -> str:
     """Genera y guarda un ZIP de base de datos e imágenes."""
     BACKUP_ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
-    filename = f"backup-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.zip"
+    filename = f"comemos-backup-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.zip"
     destination = BACKUP_ROOT / filename
     with tempfile.TemporaryDirectory(dir=BACKUP_ROOT) as temporary:
         dump = Path(temporary) / "database.sql"
@@ -237,7 +237,7 @@ async def run_scheduled_backup(now: datetime | None = None, session_factory=Sess
                 return False
         async with _WRITE_LOCK:
             await asyncio.to_thread(create_backup_archive)
-            files = sorted((path for path in BACKUP_ROOT.glob("backup-*.zip") if path.is_file() and not path.is_symlink()), key=lambda path: path.name)
+            files = sorted((path for pattern in ("backup-*.zip", "comemos-backup-*.zip") for path in BACKUP_ROOT.glob(pattern) if path.is_file() and not path.is_symlink()), key=lambda path: (path.name.removeprefix("comemos-"), path.name))
             for obsolete in files[:-schedule.maximum]:
                 obsolete.unlink()
             schedule.last_run_at = current
@@ -316,7 +316,7 @@ async def create_backup(request: Request, active_session: ActiveSession = Depend
     """Guarda una copia comprimida mientras las peticiones de escritura esperan."""
     require_csrf(request, active_session)
     BACKUP_ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
-    filename = f"backup-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.zip"
+    filename = f"comemos-backup-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.zip"
     destination = BACKUP_ROOT / filename
     try:
         async with _WRITE_LOCK:

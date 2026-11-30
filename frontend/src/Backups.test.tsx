@@ -35,6 +35,15 @@ it("muestra metadatos reales y conserva la descarga", async () => {
   expect(screen.getByText("1 MB (1 copias)")).toBeTruthy();
   expect(screen.getByRole("link").getAttribute("download")).toBe(copia.filename);
 });
+it("muestra la fecha de copias con nombres anteriores y nuevos", async () => {
+  archivos = [copia, { filename: "comemos-backup-20261118T100000Z.zip", size: 1024 }];
+  await iniciar();
+  for (const nombre of [copia.filename, "comemos-backup-20261118T100000Z.zip"]) {
+    const fila = screen.getByText(nombre).closest("tr")!;
+    expect(fila.cells[1].textContent).toMatch(/2026/);
+    expect(fila.cells[1].textContent).not.toContain("Fecha no disponible");
+  }
+});
 it("crea una copia y vuelve a consultar el listado", async () => {
   await iniciar(); fireEvent.click(screen.getByRole("button", { name: "Crear copia ahora" }));
   expect((await screen.findByRole("status")).textContent).toContain("Copia creada");

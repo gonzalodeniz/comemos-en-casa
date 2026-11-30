@@ -20,6 +20,7 @@ Nueva vista para que los usuarios puedan proteger y recuperar la base de datos y
 - Todos los usuarios podrán crear, descargar y restaurar copias, así como configurar su automatización; no se limita esta funcionalidad a administradores.
 - Las copias firmadas mantienen el modelo de permisos actual, sin añadir roles, multiorganización, funcionamiento sin conexión ni idiomas.
 - Los scripts firman por defecto y requieren una opción explícita para crear o restaurar copias sin firma; la excepción no modifica la política de la web.
+- Las nuevas copias usan el prefijo `comemos-backup-`; las existentes conservan su nombre anterior y sus reglas de autenticación.
 
 ## Stack
 

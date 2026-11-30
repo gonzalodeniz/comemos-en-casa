@@ -13,7 +13,7 @@ type Automatizacion = { enabled: boolean; frequency: "daily" | "weekly" | null; 
 type Props = { csrfToken: string; onSessionExpired: () => void };
 // Obtiene la fecha UTC del nombre generado, sin inventar metadatos.
 function fecha(copia: Copia) {
-  const partes = /^backup-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z\.zip$/.exec(copia.filename);
+  const partes = /^(?:comemos-)?backup-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z\.zip$/.exec(copia.filename);
   return partes ? new Date(`${partes[1]}-${partes[2]}-${partes[3]}T${partes[4]}:${partes[5]}:${partes[6]}Z`).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "Fecha no disponible";
 }
 // Expresa el espacio real en unidades legibles.

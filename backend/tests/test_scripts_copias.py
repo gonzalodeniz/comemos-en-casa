@@ -28,7 +28,7 @@ def test_script_crea_copia_firmada_por_defecto(tmp_path):
     resultado = subprocess.run([sys.executable, str(raiz / "scripts" / "crear_copia.py")], cwd=tmp_path, env=entorno, capture_output=True, text=True)
 
     assert resultado.returncode == 0, resultado.stderr
-    copias = list((tmp_path / "copias").glob("backup-*.zip"))
+    copias = list((tmp_path / "copias").glob("comemos-backup-*.zip"))
     assert len(copias) == 1
     datos = copias[0].read_bytes()
     assert datos[-50:-32] == b"COMEMOS-BACKUP-V1:"
@@ -52,7 +52,7 @@ def test_script_crea_copia_sin_firma_solo_con_opcion(tmp_path):
     entorno.pop("BACKUP_SIGNING_KEY", None)
     resultado = subprocess.run([sys.executable, str(raiz / "scripts" / "crear_copia.py"), "--sin-firma"], cwd=tmp_path, env=entorno, capture_output=True, text=True)
     assert resultado.returncode == 0, resultado.stderr
-    archivo = next((tmp_path / "copias").glob("backup-*.zip"))
+    archivo = next((tmp_path / "copias").glob("comemos-backup-*.zip"))
     assert b"COMEMOS-BACKUP-V1:" not in archivo.read_bytes()
     with zipfile.ZipFile(archivo) as copia:
         assert copia.read("database.sql") == b"datos de prueba"
@@ -73,7 +73,7 @@ def test_script_rechaza_copia_firmada_sin_clave(tmp_path):
     entorno.pop("BACKUP_SIGNING_KEY", None)
     resultado = subprocess.run([sys.executable, str(raiz / "scripts" / "crear_copia.py")], cwd=tmp_path, env=entorno, capture_output=True, text=True)
     assert resultado.returncode != 0
-    assert not list((tmp_path / "copias").glob("backup-*.zip"))
+    assert not list((tmp_path / "copias").glob("*.zip"))
     assert "no se pudo crear" in resultado.stderr.lower()
     assert "traceback" not in resultado.stderr.lower()
 
@@ -208,7 +208,7 @@ def test_scripts_recuperan_copias_firmadas_y_sin_firma_en_postgres_aislado(tmp_p
         opcion = ["--sin-firma"] if sin_firma else []
         creacion = subprocess.run([sys.executable, str(raiz / "scripts" / "crear_copia.py"), *opcion], env=entorno, capture_output=True, text=True)
         assert creacion.returncode == 0, creacion.stderr
-        copia = next(carpeta.glob("backup-*.zip"))
+        copia = next(carpeta.glob("comemos-backup-*.zip"))
         with motor.begin() as conexion:
             conexion.execute(text("UPDATE hu024_datos SET valor='modificado'"))
         imagen.write_bytes(b"modificada")

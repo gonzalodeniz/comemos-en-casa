@@ -17,6 +17,20 @@ function workspace(view: AppView, disabled = false, onViewChange = vi.fn()) {
 }
 
 describe("AppWorkspace", () => {
+  // Comprueba el orden y la separación visual de las opciones administrativas.
+  it("agrupa al final las opciones administrativas y sitúa trucos tras productos", () => {
+    const { container, unmount } = render(workspace("users"));
+    try {
+      const menu = within(container).getByRole("navigation", { name: "Menú principal" });
+      const elementos = Array.from(menu.children);
+      const orden = elementos.map((elemento) => elemento.tagName === "HR" ? "separador" : elemento.textContent?.trim());
+      expect(orden).toEqual(["Plan semanal", "Recetas", "Comidas", "Lista de la compra", "Catálogo de productos", "Trucos de cocina", "separador", "Copias de seguridad", "Gestión de usuarios"]);
+      expect(menu.querySelector("hr")?.getAttribute("aria-hidden")).toBe("true");
+    } finally {
+      unmount();
+    }
+  });
+
   // Comprueba la navegación directa desde los cuatro accesos de la barra inferior.
   it("abre las cuatro vistas desde la barra inferior", () => {
     const cambiarVista = vi.fn();
@@ -54,6 +68,25 @@ describe("AppWorkspace", () => {
         const menu = espacio.getByRole("navigation", { name: "Menú principal" });
         fireEvent.click(within(menu).getByRole("button", { name: nombre }));
         expect(cambiarVista).toHaveBeenLastCalledWith(vista);
+        expect(interruptor.getAttribute("aria-expanded")).toBe("false");
+      }
+    } finally {
+      unmount();
+    }
+  });
+
+  // Verifica que los destinos reorganizados conservan su navegación móvil.
+  it("abre trucos y las opciones administrativas desde el menú", () => {
+    const cambiarVista = vi.fn();
+    const { container, unmount } = render(workspace("meal-planning", false, cambiarVista));
+    try {
+      const espacio = within(container);
+      const interruptor = espacio.getByRole("button", { name: "Menú principal" });
+      for (const [nombre, destino] of [["Trucos de cocina", "kitchen-tips"], ["Copias de seguridad", "backups"], ["Gestión de usuarios", "users"]] as const) {
+        fireEvent.click(interruptor);
+        const menu = espacio.getByRole("navigation", { name: "Menú principal" });
+        fireEvent.click(within(menu).getByRole("button", { name: nombre }));
+        expect(cambiarVista).toHaveBeenLastCalledWith(destino);
         expect(interruptor.getAttribute("aria-expanded")).toBe("false");
       }
     } finally {

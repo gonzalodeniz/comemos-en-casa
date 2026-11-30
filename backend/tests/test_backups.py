@@ -2,6 +2,227 @@
 from meal_planning_test_support import api_delete, api_get, api_post, authenticate, meal_database
 
 
+def test_recupera_copia_automatica_en_postgres_aislado(meal_database, tmp_path, monkeypatch):
+    """Restaura base de datos e imágenes a partir de una copia programada real."""
+    import asyncio
+    import os
+    import pytest
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.engine import make_url
+    import app.backups as backups
+    from app.models import BackupSchedule
+
+    url = os.getenv("HU023_ISOLATED_DATABASE_URL")
+    if not url or os.getenv("RUN_DB_INTEGRATION") != "1":
+        pytest.skip("Requiere PostgreSQL de prueba aislado")
+    destino = make_url(url)
+    assert destino.host in {"localhost", "127.0.0.1"} and destino.database == "hu023"
+    motor = create_engine(url)
+    with motor.begin() as conexion:
+        conexion.execute(text("CREATE TABLE hu023_datos (valor text NOT NULL)"))
+        conexion.execute(text("INSERT INTO hu023_datos VALUES ('original')"))
+    monkeypatch.setenv("DATABASE_URL", url)
+    monkeypatch.setenv("BACKUP_SIGNING_KEY", "11" * 32)
+    monkeypatch.setattr(backups, "BACKUP_ROOT", tmp_path / "backups")
+    monkeypatch.setattr(backups, "DATA_ROOT", tmp_path / "imagenes")
+    imagen = backups.DATA_ROOT / "comidas" / "foto.webp"
+    imagen.parent.mkdir(parents=True)
+    imagen.write_bytes(b"original")
+    with meal_database() as db:
+        db.add(BackupSchedule(id=1, frequency="daily", maximum=2))
+        db.commit()
+    assert asyncio.run(backups.run_scheduled_backup(session_factory=meal_database))
+    nombre = next(backups.BACKUP_ROOT.glob("backup-*.zip")).name
+    with motor.begin() as conexion:
+        conexion.execute(text("UPDATE hu023_datos SET valor = 'modificado'"))
+    imagen.write_bytes(b"modificada")
+    cookies = authenticate(meal_database)
+    respuesta = api_post(f"/api/v1/backups/{nombre}/restore", payload={}, cookies=cookies, csrf_token=cookies["csrf_token"])
+    assert respuesta.status_code == 200, respuesta.text
+    with motor.connect() as conexion:
+        assert conexion.execute(text("SELECT valor FROM hu023_datos")).scalar_one() == "original"
+    assert imagen.read_bytes() == b"original"
+    motor.dispose()
+
+
+def test_recupera_copia_firmada_descargada_en_postgres_aislado(meal_database, tmp_path, monkeypatch):
+    """Recupera datos reales e imágenes tras descargar y subir una copia propia."""
+    import asyncio
+    import os
+    import pytest
+    from httpx import ASGITransport, AsyncClient
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.engine import make_url
+    import app.backups as backups
+    from app.main import app
+
+    url = os.getenv("HU022_ISOLATED_DATABASE_URL")
+    if not url or os.getenv("RUN_DB_INTEGRATION") != "1":
+        pytest.skip("Requiere PostgreSQL de prueba aislado")
+    destino = make_url(url)
+    assert destino.host in {"localhost", "127.0.0.1"} and destino.database == "hu022"
+    motor = create_engine(url)
+    with motor.begin() as conexion:
+        conexion.execute(text("CREATE TABLE hu022_datos (valor text NOT NULL)"))
+        conexion.execute(text("INSERT INTO hu022_datos VALUES ('original')"))
+    monkeypatch.setenv("DATABASE_URL", url)
+    monkeypatch.setenv("BACKUP_SIGNING_KEY", "11" * 32)
+    monkeypatch.setattr(backups, "BACKUP_ROOT", tmp_path / "backups")
+    monkeypatch.setattr(backups, "DATA_ROOT", tmp_path / "images")
+    imagen = backups.DATA_ROOT / "comidas" / "imagen.webp"
+    imagen.parent.mkdir(parents=True)
+    imagen.write_bytes(b"original")
+    cookies = authenticate(meal_database)
+    creada = api_post("/api/v1/backups", payload={}, cookies=cookies, csrf_token=cookies["csrf_token"])
+    assert creada.status_code == 201
+    nombre = creada.json()["filename"]
+    descarga = api_get(f"/api/v1/backups/{nombre}", cookies=cookies)
+    assert descarga.status_code == 200
+    with motor.begin() as conexion:
+        conexion.execute(text("UPDATE hu022_datos SET valor = 'modificado'"))
+    imagen.write_bytes(b"modificada")
+    almacenada = api_post(f"/api/v1/backups/{nombre}/restore", payload={}, cookies=cookies, csrf_token=cookies["csrf_token"])
+    assert almacenada.status_code == 200, almacenada.text
+    with motor.begin() as conexion:
+        assert conexion.execute(text("SELECT valor FROM hu022_datos")).scalar_one() == "original"
+        conexion.execute(text("UPDATE hu022_datos SET valor = 'modificado de nuevo'"))
+    assert imagen.read_bytes() == b"original"
+    imagen.write_bytes(b"modificada de nuevo")
+    (backups.BACKUP_ROOT / nombre).unlink()
+
+    async def subir():
+        """Reimporta los bytes descargados mediante la API."""
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver", cookies=cookies) as cliente:
+            return await cliente.post("/api/v1/backups/upload", params={"filename": nombre}, content=descarga.content, headers={"Origin": "http://localhost:5173", "X-CSRF-Token": cookies["csrf_token"]})
+
+    assert asyncio.run(subir()).status_code == 201
+    restaurada = api_post(f"/api/v1/backups/{nombre}/restore", payload={}, cookies=cookies, csrf_token=cookies["csrf_token"])
+    assert restaurada.status_code == 200, restaurada.text
+    with motor.connect() as conexion:
+        assert conexion.execute(text("SELECT valor FROM hu022_datos")).scalar_one() == "original"
+    assert imagen.read_bytes() == b"original"
+    motor.dispose()
+
+
+def test_crea_copia_manual_firmada_y_listada(meal_database, tmp_path, monkeypatch):
+    """Comprueba que la copia creada se autentica y aparece en el listado."""
+    import hashlib
+    import hmac
+    import app.backups as backups
+
+    monkeypatch.setattr(backups, "BACKUP_ROOT", tmp_path / "backups")
+    monkeypatch.setattr(backups, "DATA_ROOT", tmp_path / "images")
+    monkeypatch.setattr(backups, "create_database_dump", lambda target: target.write_bytes(b"database"))
+    monkeypatch.setenv("BACKUP_SIGNING_KEY", "11" * 32)
+    cookies = authenticate(meal_database)
+    respuesta = api_post("/api/v1/backups", payload={}, cookies=cookies, csrf_token=cookies["csrf_token"])
+    assert respuesta.status_code == 201
+    nombre = respuesta.json()["filename"]
+    datos = (backups.BACKUP_ROOT / nombre).read_bytes()
+    assert datos[-50:-32] == b"COMEMOS-BACKUP-V1:"
+    assert hmac.compare_digest(datos[-32:], hmac.digest(bytes.fromhex("11" * 32), datos[:-50], hashlib.sha256))
+    assert nombre in [copia["filename"] for copia in api_get("/api/v1/backups", cookies=cookies).json()["backups"]]
+
+
+def test_no_crea_copias_si_falta_clave_de_firma(meal_database, tmp_path, monkeypatch):
+    """Evita publicar copias sin autenticar cuando falta la clave."""
+    import app.backups as backups
+
+    monkeypatch.setattr(backups, "BACKUP_ROOT", tmp_path / "backups")
+    monkeypatch.setattr(backups, "DATA_ROOT", tmp_path / "images")
+    monkeypatch.setattr(backups, "create_database_dump", lambda target: target.write_bytes(b"database"))
+    monkeypatch.delenv("BACKUP_SIGNING_KEY", raising=False)
+    cookies = authenticate(meal_database)
+    respuesta = api_post("/api/v1/backups", payload={}, cookies=cookies, csrf_token=cookies["csrf_token"])
+    assert respuesta.status_code == 500
+    assert list(backups.BACKUP_ROOT.glob("*.zip")) == []
+
+
+def test_rechaza_subida_de_copia_sin_firma(meal_database, tmp_path, monkeypatch):
+    """Impide almacenar un ZIP sin autenticar aunque tenga un volcado SQL."""
+    import asyncio
+    import io
+    import zipfile
+    from httpx import ASGITransport, AsyncClient
+    import app.backups as backups
+    from app.main import app
+
+    monkeypatch.setattr(backups, "BACKUP_ROOT", tmp_path)
+    monkeypatch.setenv("BACKUP_SIGNING_KEY", "11" * 32)
+    cookies = authenticate(meal_database)
+    contenido = io.BytesIO()
+    with zipfile.ZipFile(contenido, "w") as archivo:
+        archivo.writestr("database.sql", "SELECT 1;")
+
+    async def enviar():
+        """Sube una copia sin firma con una sesión activa."""
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver", cookies=cookies) as cliente:
+            return await cliente.post("/api/v1/backups/upload", params={"filename": "backup-20261117T100000Z.zip"}, content=contenido.getvalue(), headers={"Origin": "http://localhost:5173", "X-CSRF-Token": cookies["csrf_token"]})
+
+    respuesta = asyncio.run(enviar())
+    assert respuesta.status_code == 400
+    assert not (tmp_path / "backup-20261117T100000Z.zip").exists()
+
+
+def test_rechaza_copia_alterada_y_de_otra_instalacion(meal_database, tmp_path, monkeypatch):
+    """Comprueba que subir y restaurar no aceptan datos modificados ni claves ajenas."""
+    import asyncio
+    import hashlib
+    import hmac
+    import io
+    import zipfile
+    from httpx import ASGITransport, AsyncClient
+    import app.backups as backups
+    from app.main import app
+
+    monkeypatch.setattr(backups, "BACKUP_ROOT", tmp_path)
+    monkeypatch.setenv("BACKUP_SIGNING_KEY", "11" * 32)
+    contenido = io.BytesIO()
+    with zipfile.ZipFile(contenido, "w") as archivo:
+        archivo.writestr("database.sql", "SELECT 1;")
+    datos = contenido.getvalue()
+    propia = datos + b"COMEMOS-BACKUP-V1:" + hmac.digest(bytes.fromhex("11" * 32), datos, hashlib.sha256)
+    ajena = datos + b"COMEMOS-BACKUP-V1:" + hmac.digest(bytes.fromhex("22" * 32), datos, hashlib.sha256)
+    alterada = propia[:40] + bytes([propia[40] ^ 1]) + propia[41:]
+    cookies = authenticate(meal_database)
+    llamadas = []
+    monkeypatch.setattr(backups, "restore_backup_contents", lambda fuente: llamadas.append(fuente))
+    nombre = "backup-20261117T100000Z.zip"
+
+    async def subir(datos):
+        """Sube la copia de prueba con una sesión activa."""
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver", cookies=cookies) as cliente:
+            return await cliente.post("/api/v1/backups/upload", params={"filename": nombre}, content=datos, headers={"Origin": "http://localhost:5173", "X-CSRF-Token": cookies["csrf_token"]})
+
+    for datos in (alterada, ajena):
+        assert asyncio.run(subir(datos)).status_code == 400
+        assert not (tmp_path / nombre).exists()
+        (tmp_path / nombre).write_bytes(datos)
+        respuesta = api_post(f"/api/v1/backups/{nombre}/restore", payload={}, cookies=cookies, csrf_token=cookies["csrf_token"])
+        assert respuesta.status_code == 400
+        assert not llamadas
+        (tmp_path / nombre).unlink()
+
+
+def test_rechaza_restaurar_copia_almacenada_sin_firma(meal_database, tmp_path, monkeypatch):
+    """Rechaza la copia antes de llamar al restaurador o modificar imágenes."""
+    import zipfile
+    import app.backups as backups
+
+    monkeypatch.setattr(backups, "BACKUP_ROOT", tmp_path / "backups")
+    monkeypatch.setenv("BACKUP_SIGNING_KEY", "11" * 32)
+    backups.BACKUP_ROOT.mkdir()
+    copia = backups.BACKUP_ROOT / "backup-20261117T100000Z.zip"
+    with zipfile.ZipFile(copia, "w") as archivo:
+        archivo.writestr("database.sql", "SELECT 1;")
+    llamadas = []
+    monkeypatch.setattr(backups, "restore_backup_contents", lambda fuente: llamadas.append(fuente))
+    cookies = authenticate(meal_database)
+    respuesta = api_post(f"/api/v1/backups/{copia.name}/restore", payload={}, cookies=cookies, csrf_token=cookies["csrf_token"])
+    assert respuesta.status_code == 400
+    assert not llamadas
+
+
 def test_backup_endpoint_requires_authenticated_user(meal_database):
     response = api_post("/api/v1/backups", payload={})
 
@@ -13,6 +234,7 @@ def test_backup_excludes_nested_backup_and_temporary_directories(tmp_path, monke
     import zipfile
     import app.backups as backups
 
+    monkeypatch.setenv("BACKUP_SIGNING_KEY", "11" * 32)
     monkeypatch.setattr(backups, "DATA_ROOT", tmp_path / "data")
     monkeypatch.setattr(backups, "BACKUP_ROOT", backups.DATA_ROOT / "backups")
     monkeypatch.setattr(backups, "create_database_dump", lambda target: target.write_bytes(b"database"))
@@ -30,6 +252,7 @@ def test_backup_excludes_nested_backup_and_temporary_directories(tmp_path, monke
 def test_backup_endpoint_creates_database_and_images_snapshot(meal_database, tmp_path, monkeypatch):
     import app.backups as backups
 
+    monkeypatch.setenv("BACKUP_SIGNING_KEY", "11" * 32)
     monkeypatch.setattr(backups, "DATA_ROOT", tmp_path / "images")
     monkeypatch.setattr(backups, "BACKUP_ROOT", tmp_path / "backups")
     monkeypatch.setattr(backups, "create_database_dump", lambda target: target.write_bytes(b"database"))
@@ -125,12 +348,14 @@ def test_backup_restore_replaces_database_and_images_from_archive(meal_database,
     import zipfile
     import app.backups as backups
 
+    monkeypatch.setenv("BACKUP_SIGNING_KEY", "11" * 32)
     monkeypatch.setattr(backups, "BACKUP_ROOT", tmp_path / "backups")
     backups.BACKUP_ROOT.mkdir()
     archive = backups.BACKUP_ROOT / "backup-20261117T100000Z.zip"
     with zipfile.ZipFile(archive, "w") as package:
         package.writestr("database.sql", "-- valid dump")
         package.writestr("images/comidas/item.webp", b"image")
+    backups.firmar_copia(archive)
     restored = []
     monkeypatch.setattr(backups, "restore_backup_contents", lambda source: restored.append(source))
     cookies = authenticate(meal_database)
@@ -139,15 +364,17 @@ def test_backup_restore_replaces_database_and_images_from_archive(meal_database,
 
     assert response.status_code == 200
     assert response.json() == {"status": "restored"}
-    assert restored == [archive]
+    assert len(restored) == 1
 
 
 def test_backup_restore_rejects_invalid_archive_and_reports_manual_recovery(meal_database, tmp_path, monkeypatch):
     import app.backups as backups
 
+    monkeypatch.setenv("BACKUP_SIGNING_KEY", "11" * 32)
     monkeypatch.setattr(backups, "BACKUP_ROOT", tmp_path / "backups")
     backups.BACKUP_ROOT.mkdir()
     (backups.BACKUP_ROOT / "backup-20261117T100000Z.zip").write_bytes(b"not a zip")
+    backups.firmar_copia(backups.BACKUP_ROOT / "backup-20261117T100000Z.zip")
     cookies = authenticate(meal_database)
 
     response = api_post("/api/v1/backups/backup-20261117T100000Z.zip/restore", payload={}, cookies=cookies, csrf_token=cookies["csrf_token"])
@@ -217,6 +444,92 @@ def test_user_can_save_daily_or_weekly_schedule_and_maximum(meal_database):
     assert response.json() == {"frequency": "weekly", "maximum": 5, "enabled": True}
 
 
+def test_copia_programada_contiene_datos_imagenes_y_firma(meal_database, tmp_path, monkeypatch):
+    """Comprueba el contenido y la autenticidad de una copia programada."""
+    import asyncio
+    import hashlib
+    import hmac
+    import io
+    import zipfile
+    import app.backups as backups
+    from app.models import BackupSchedule
+
+    monkeypatch.setattr(backups, "BACKUP_ROOT", tmp_path / "backups")
+    monkeypatch.setattr(backups, "DATA_ROOT", tmp_path / "imagenes")
+    monkeypatch.setenv("BACKUP_SIGNING_KEY", "11" * 32)
+    monkeypatch.setattr(backups, "create_database_dump", lambda destino: destino.write_bytes(b"datos"))
+    imagen = backups.DATA_ROOT / "comidas" / "foto.webp"
+    imagen.parent.mkdir(parents=True)
+    imagen.write_bytes(b"imagen")
+    with meal_database() as db:
+        db.add(BackupSchedule(id=1, frequency="daily", maximum=2))
+        db.commit()
+    assert asyncio.run(backups.run_scheduled_backup(session_factory=meal_database))
+    archivo = next(backups.BACKUP_ROOT.glob("backup-*.zip"))
+    datos = archivo.read_bytes()
+    assert datos[-50:-32] == b"COMEMOS-BACKUP-V1:"
+    assert hmac.compare_digest(datos[-32:], hmac.digest(bytes.fromhex("11" * 32), datos[:-50], hashlib.sha256))
+    with zipfile.ZipFile(io.BytesIO(datos)) as copia:
+        assert copia.read("database.sql") == b"datos"
+        assert copia.read("images/comidas/foto.webp") == b"imagen"
+
+
+def test_fallo_firma_no_publica_ni_elimina_copias_previas(meal_database, tmp_path, monkeypatch):
+    """Conserva los respaldos y la programación si falla la firma."""
+    import asyncio
+    import pytest
+    import app.backups as backups
+    from app.models import BackupSchedule
+
+    monkeypatch.setattr(backups, "BACKUP_ROOT", tmp_path)
+    monkeypatch.setattr(backups, "DATA_ROOT", tmp_path / "imagenes")
+    monkeypatch.setattr(backups, "create_database_dump", lambda destino: destino.write_bytes(b"datos"))
+    anteriores = {"backup-20200101T000000Z.zip": b"primera", "backup-20200102T000000Z.zip": b"segunda"}
+    for nombre, contenido in anteriores.items():
+        (tmp_path / nombre).write_bytes(contenido)
+    with meal_database() as db:
+        db.add(BackupSchedule(id=1, frequency="daily", maximum=1))
+        db.commit()
+
+    def fallar_firma(archivo):
+        """Simula un error después de escribir una firma parcial."""
+        with archivo.open("ab") as destino:
+            destino.write(b"firma parcial")
+        raise OSError("fallo de firma")
+
+    monkeypatch.setattr(backups, "firmar_copia", fallar_firma)
+    with pytest.raises(OSError, match="fallo de firma"):
+        asyncio.run(backups.run_scheduled_backup(session_factory=meal_database))
+    assert {archivo.name: archivo.read_bytes() for archivo in tmp_path.glob("backup-*.zip")} == anteriores
+    with meal_database() as db:
+        assert db.get(BackupSchedule, 1).last_run_at is None
+
+
+def test_rechaza_restaurar_copia_automatica_alterada(meal_database, tmp_path, monkeypatch):
+    """Rechaza una copia programada modificada antes de llamar al restaurador."""
+    import asyncio
+    import app.backups as backups
+    from app.models import BackupSchedule
+
+    monkeypatch.setattr(backups, "BACKUP_ROOT", tmp_path)
+    monkeypatch.setattr(backups, "DATA_ROOT", tmp_path / "imagenes")
+    monkeypatch.setenv("BACKUP_SIGNING_KEY", "11" * 32)
+    monkeypatch.setattr(backups, "create_database_dump", lambda destino: destino.write_bytes(b"datos"))
+    with meal_database() as db:
+        db.add(BackupSchedule(id=1, frequency="daily", maximum=2))
+        db.commit()
+    asyncio.run(backups.run_scheduled_backup(session_factory=meal_database))
+    archivo = next(tmp_path.glob("backup-*.zip"))
+    datos = archivo.read_bytes()
+    archivo.write_bytes(datos[:40] + bytes([datos[40] ^ 1]) + datos[41:])
+    llamadas = []
+    monkeypatch.setattr(backups, "restore_backup_contents", lambda fuente: llamadas.append(fuente))
+    cookies = authenticate(meal_database)
+    respuesta = api_post(f"/api/v1/backups/{archivo.name}/restore", payload={}, cookies=cookies, csrf_token=cookies["csrf_token"])
+    assert respuesta.status_code == 400
+    assert not llamadas
+
+
 def test_automatic_backup_runs_using_saved_schedule(meal_database, monkeypatch):
     import asyncio
     import app.backups as backups
@@ -256,6 +569,36 @@ def test_backup_retention_removes_oldest_when_limit_is_reached(meal_database, tm
     assert sorted(path.name for path in backups.BACKUP_ROOT.glob("backup-*.zip")) == ["backup-20261111T020000Z.zip", "backup-20261112T020000Z.zip"]
 
 
+def test_retencion_conserva_el_maximo_tras_copia_automatica_firmada(meal_database, tmp_path, monkeypatch):
+    """Aplica la retención solo después de generar la copia autenticada."""
+    import asyncio
+    import app.backups as backups
+    from app.models import BackupSchedule
+
+    monkeypatch.setattr(backups, "BACKUP_ROOT", tmp_path)
+    monkeypatch.setattr(backups, "DATA_ROOT", tmp_path / "imagenes")
+    monkeypatch.setenv("BACKUP_SIGNING_KEY", "11" * 32)
+    monkeypatch.setattr(backups, "create_database_dump", lambda destino: destino.write_bytes(b"datos"))
+    for nombre in ("backup-20200101T000000Z.zip", "backup-20200102T000000Z.zip"):
+        (tmp_path / nombre).write_bytes(b"anterior")
+    with meal_database() as db:
+        db.add(BackupSchedule(id=1, frequency="daily", maximum=2))
+        db.commit()
+    asyncio.run(backups.run_scheduled_backup(session_factory=meal_database))
+    nombres = sorted(archivo.name for archivo in tmp_path.glob("backup-*.zip"))
+    assert len(nombres) == 2
+    assert nombres[0] == "backup-20200102T000000Z.zip"
+    assert api_esperada_copia_firmada(tmp_path / nombres[1])
+
+
+def api_esperada_copia_firmada(ruta):
+    """Comprueba de forma independiente la firma del archivo generado."""
+    import hashlib
+    import hmac
+    datos = ruta.read_bytes()
+    return datos[-50:-32] == b"COMEMOS-BACKUP-V1:" and hmac.compare_digest(datos[-32:], hmac.digest(bytes.fromhex("11" * 32), datos[:-50], hashlib.sha256))
+
+
 def test_consultar_automatizacion_requiere_sesion(meal_database):
     """Protege también la lectura de configuración global."""
     assert api_get("/api/v1/backups/schedule").status_code == 401
@@ -280,10 +623,15 @@ def test_subir_copia_valida_y_rechaza_duplicados(meal_database, tmp_path, monkey
     from app.main import app
 
     monkeypatch.setattr(backups, "BACKUP_ROOT", tmp_path)
+    monkeypatch.setenv("BACKUP_SIGNING_KEY", "11" * 32)
     cookies = authenticate(meal_database)
     contenido = io.BytesIO()
     with zipfile.ZipFile(contenido, "w") as archivo:
         archivo.writestr("database.sql", "SELECT 1;")
+    import hashlib
+    import hmac
+    datos = contenido.getvalue()
+    datos += b"COMEMOS-BACKUP-V1:" + hmac.digest(bytes.fromhex("11" * 32), datos, hashlib.sha256)
 
     async def enviar(datos, nombre="backup-20261117T100000Z.zip", sesion=True):
         """Envía bytes directamente sin acceder a datos reales."""
@@ -293,6 +641,6 @@ def test_subir_copia_valida_y_rechaza_duplicados(meal_database, tmp_path, monkey
     assert asyncio.run(enviar(contenido.getvalue(), sesion=False)).status_code == 401
     assert asyncio.run(enviar(b"invalido")).status_code == 400
     assert asyncio.run(enviar(contenido.getvalue(), "../backup.zip")).status_code == 400
-    assert asyncio.run(enviar(contenido.getvalue())).status_code == 201
-    assert asyncio.run(enviar(contenido.getvalue())).status_code == 409
-    assert (tmp_path / "backup-20261117T100000Z.zip").read_bytes() == contenido.getvalue()
+    assert asyncio.run(enviar(datos)).status_code == 201
+    assert asyncio.run(enviar(datos)).status_code == 409
+    assert (tmp_path / "backup-20261117T100000Z.zip").read_bytes() == datos

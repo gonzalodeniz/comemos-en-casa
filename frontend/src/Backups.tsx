@@ -84,7 +84,7 @@ export default function Backups({ csrfToken, onSessionExpired }: Props) {
       }
     } catch (causa) {
       comprobarSesion(causa);
-      setError(accion === "restaurar" ? "La restauración no se ha completado. Puede ser necesaria una recuperación manual; no continúes modificando datos hasta comprobar su estado." : accion === "crear" ? "No se pudo crear la copia de seguridad." : accion === "eliminar" ? "No se pudo eliminar la copia de seguridad." : "No se pudo guardar la automatización.");
+      setError(accion === "restaurar" && causa instanceof ApiError && causa.status === 400 ? "La copia no se ha podido autenticar. No se ha iniciado la restauración." : accion === "restaurar" ? "La restauración no se ha completado. Puede ser necesaria una recuperación manual; no continúes modificando datos hasta comprobar su estado." : accion === "crear" ? "No se pudo crear la copia de seguridad." : accion === "eliminar" ? "No se pudo eliminar la copia de seguridad." : "No se pudo guardar la automatización.");
     } finally { bloqueo.current = false; setOcupacion(""); }
   }
   // Sube el archivo seleccionado sin iniciar una restauración.

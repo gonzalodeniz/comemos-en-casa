@@ -11,10 +11,14 @@ Nueva vista para que los usuarios puedan proteger y recuperar la base de datos y
 - Restaurar la base de datos y las imágenes desde una copia de seguridad.
 - Automatizar las copias de seguridad en el servidor.
 - Permitir al usuario indicar la frecuencia de las copias automatizadas y el número máximo de copias almacenadas.
+- Autenticar las copias manuales y automáticas para rechazar, antes de restaurarlas, las alteradas o de origen no confiable.
+- Crear y restaurar copias mediante scripts del sistema cuando la web no esté disponible.
+- Añadir el prefijo `comemos` al nombre de todas las copias, también las creadas mediante scripts.
 
 ## Decisiones de producto
 
 - Todos los usuarios podrán crear, descargar y restaurar copias, así como configurar su automatización; no se limita esta funcionalidad a administradores.
+- Las copias firmadas mantienen el modelo de permisos actual, sin añadir roles, multiorganización, funcionamiento sin conexión ni idiomas.
 
 ## Stack
 

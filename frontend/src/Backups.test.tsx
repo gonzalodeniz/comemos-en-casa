@@ -62,6 +62,15 @@ it("mantiene el error crítico de restauración sin anunciar éxito", async () =
   expect((await screen.findByRole("alert")).textContent).toContain("recuperación manual");
   expect(screen.queryByRole("status")).toBeNull();
 });
+it("explica el rechazo de autenticidad sin pedir recuperación manual", async () => {
+  await iniciar();
+  vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ detail: "La copia no se ha podido autenticar." }), { status: 400 }));
+  fireEvent.click(screen.getByRole("button", { name: "Restaurar" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirmar restauración" }));
+  const aviso = (await screen.findByRole("alert")).textContent;
+  expect(aviso).toContain("no se ha podido autenticar");
+  expect(aviso).not.toContain("recuperación manual");
+});
 it("carga la configuración y exige cambios válidos para guardarla", async () => {
   await iniciar(); fireEvent.click(screen.getByRole("button", { name: "Configurar automatización" }));
   const guardar = screen.getByRole("button", { name: "Guardar automatización" }) as HTMLButtonElement;

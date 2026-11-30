@@ -19,6 +19,14 @@ La interfaz local empaquetada está en <http://localhost:5173/comemos/> (solo lo
 
 Compose usa PostgreSQL 16. Para reutilizar un volumen con una base heredada incompatible, consulta el [procedimiento seguro de separación](docs/manual/administracion.md#volúmenes-existentes-y-bases-heredadas); no borres datos ni apliques migraciones a un esquema ajeno.
 
+### Autenticación de copias
+
+Configura `BACKUP_SIGNING_KEY` en `.env` con una clave aleatoria de al menos 32 bytes expresados en hexadecimal (por ejemplo, genera una vez el valor con `openssl rand -hex 32`). Protege el fichero y conserva la misma clave en un lugar seguro separado del servidor y de las copias: perderla impide verificar y restaurar las copias firmadas. Para recuperar en otra instalación, configura previamente la misma clave. No la publiques ni la incluyas en las copias.
+
+Sin una clave válida no se crean copias manuales ni automáticas. Si falla la firma automática, no se publica la nueva copia ni se eliminan las anteriores. La aplicación rechaza antes de restaurar cualquier copia sin firma, alterada o firmada con otra clave; esto incluye copias antiguas sin firma. La firma prueba la integridad y la procedencia respecto a la clave, pero no cifra los datos ni garantiza que la instalación de origen no estuviera comprometida.
+
+Las copias automáticas creadas antes de esta versión no están firmadas y no se pueden restaurar desde la aplicación. Antes de actualizar, conserva un procedimiento de recuperación aislado para ellas. No firmes automáticamente copias antiguas de procedencia no verificada.
+
 La API usa `/api/v1`. Autenticación: `GET /auth/bootstrap`, `POST /auth/register-initial`, `POST /auth/login`, `GET /auth/session`, `POST /auth/logout` y `POST /users` (creación privada). HU-002 añade `GET /food-labels`, `GET /meal-planning`, `POST /meal-planning/preview` y `POST /meal-planning/operations`. Las escrituras requieren un `Origin` permitido; los POST de planificación requieren además el token CSRF de la sesión. El registro inicial no inicia sesión automáticamente. Consulta los manuales para detalles y el estado HU-002 para las limitaciones de verificación actuales.
 
 La última vista principal se guarda por usuario con `PUT /auth/last-view` (requiere sesión y CSRF) y se recupera mediante `GET /auth/session`, también desde otro dispositivo. Si no existe o ya no es válida, se abre Planificación. Requiere aplicar la migración `0021_user_last_view`.

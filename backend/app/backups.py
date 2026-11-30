@@ -1,5 +1,7 @@
 """Crea copias conjuntas de la base de datos y los archivos de usuario."""
 import asyncio
+import hashlib
+import hmac
 import os
 import re
 import shutil
@@ -25,6 +27,45 @@ from app.meal_planning_api import DATA_ROOT
 router = APIRouter(prefix="/api/v1", tags=["backups"])
 BACKUP_ROOT = Path(os.getenv("APP_BACKUP_ROOT", "/app/data/backups"))
 _WRITE_LOCK = asyncio.Lock()
+_MARCA_FIRMA = b"COMEMOS-BACKUP-V1:"
+
+
+def firmar_copia(ruta: Path) -> None:
+    """Añade una firma autenticada del ZIP usando la clave externa."""
+    clave = bytes.fromhex(os.environ["BACKUP_SIGNING_KEY"])
+    if len(clave) < 32:
+        raise ValueError("Clave de firma inválida")
+    firma = hmac.new(clave, digestmod=hashlib.sha256)
+    with ruta.open("rb") as archivo:
+        for bloque in iter(lambda: archivo.read(1024 * 1024), b""):
+            firma.update(bloque)
+    with ruta.open("ab") as archivo:
+        archivo.write(_MARCA_FIRMA + firma.digest())
+
+
+def verificar_firma_copia(ruta: Path) -> bool:
+    """Comprueba la autenticidad de los bytes del ZIP con la clave configurada."""
+    try:
+        clave = bytes.fromhex(os.environ["BACKUP_SIGNING_KEY"])
+        if len(clave) < 32:
+            return False
+        longitud = ruta.stat().st_size - len(_MARCA_FIRMA) - 32
+        if longitud < 0:
+            return False
+        firma = hmac.new(clave, digestmod=hashlib.sha256)
+        with ruta.open("rb") as archivo:
+            restante = longitud
+            while restante:
+                bloque = archivo.read(min(restante, 1024 * 1024))
+                if not bloque:
+                    return False
+                firma.update(bloque)
+                restante -= len(bloque)
+            marca = archivo.read(len(_MARCA_FIRMA))
+            recibida = archivo.read(32)
+        return marca == _MARCA_FIRMA and hmac.compare_digest(firma.digest(), recibida)
+    except (KeyError, ValueError, OSError):
+        return False
 
 
 class BackupScheduleRequest(BaseModel):
@@ -86,8 +127,15 @@ async def restore_backup(filename: str, request: Request, active_session: Active
         raise HTTPException(status_code=404, detail="Backup not found")
     try:
         async with _WRITE_LOCK:
-            await asyncio.to_thread(restore_backup_contents, source)
+            with tempfile.TemporaryDirectory(dir=BACKUP_ROOT) as temporal:
+                copia = Path(temporal) / "copia.zip"
+                await asyncio.to_thread(shutil.copyfile, source, copia)
+                if not await asyncio.to_thread(verificar_firma_copia, copia):
+                    raise HTTPException(status_code=400, detail="La copia no se ha podido autenticar.")
+                await asyncio.to_thread(restore_backup_contents, copia)
         return {"status": "restored"}
+    except HTTPException:
+        raise
     except Exception as error:
         raise HTTPException(status_code=500, detail="La restauración falló; la recuperación debe realizarse manualmente") from error
 
@@ -109,6 +157,8 @@ async def subir_copia(request: Request, filename: str, active_session: ActiveSes
                 if total > 1024 * 1024 * 1024:
                     raise HTTPException(status_code=413, detail="La copia supera el límite de 1 GB.")
                 archivo.write(bloque)
+        if not verificar_firma_copia(temporal):
+            raise HTTPException(status_code=400, detail="La copia no se ha podido autenticar.")
         try:
             with zipfile.ZipFile(temporal) as zip_copia:
                 if "database.sql" not in zip_copia.namelist() or zip_copia.testzip() is not None:
@@ -147,10 +197,13 @@ def create_backup_archive() -> str:
     destination = BACKUP_ROOT / filename
     with tempfile.TemporaryDirectory(dir=BACKUP_ROOT) as temporary:
         dump = Path(temporary) / "database.sql"
+        copia = Path(temporary) / "copia.zip"
         create_database_dump(dump)
-        with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        with zipfile.ZipFile(copia, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             archive.write(dump, "database.sql")
             add_backup_files(archive)
+        firmar_copia(copia)
+        os.link(copia, destination)
     return filename
 
 
@@ -273,6 +326,7 @@ async def create_backup(request: Request, active_session: ActiveSession = Depend
                 with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED) as archive:
                     archive.write(dump, "database.sql")
                     add_backup_files(archive)
+                await asyncio.to_thread(firmar_copia, destination)
         return {"status": "created", "filename": filename}
     except Exception as error:
         destination.unlink(missing_ok=True)
